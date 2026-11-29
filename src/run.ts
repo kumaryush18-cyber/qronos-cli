@@ -10,6 +10,7 @@ import { CLI_VERSION } from "./version";
 import { DEFAULT_MODEL_ID } from "./provider";
 import { isFreepiModel } from "./freepi-models";
 import { maybeWhatsNew } from "./whats-new";
+import { refreshFreepiClientVersion } from "./freepi-client-version";
 import { type RunOptions, parseCliArgs } from "./cli-args";
 import { PROVIDER_PRESETS } from "./provider";
 import type { FirstRunOutcome } from "./first-run";
@@ -276,6 +277,10 @@ export async function run(
       // Offline or network error: continue gracefully
     }
   }
+
+  // The free models are asked for with the upstream's own client version, not
+  // ours; refresh it in the background so the value is theirs, not a guess.
+  void refreshFreepiClientVersion().catch(() => {});
 
   const whatsNew = maybeWhatsNew(CLI_VERSION, deps.agentDir);
   if (whatsNew) deps.log(whatsNew);

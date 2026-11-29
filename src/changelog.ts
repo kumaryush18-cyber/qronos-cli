@@ -11,6 +11,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_HIGHLIGHTS: ChangelogEntry[] = [
   {
+    version: "1.0.32",
+    highlights: [
+      "The free models answer again: they are requested with the version the upstream network accepts, so a refused client can no longer look like a dead model.",
+      "When a network does refuse the client, the chat says so in one line and names the update command instead of staying quiet.",
+    ],
+  },
+  {
     version: "1.0.31",
     highlights: [
       "A sponsor in a terminal now earns what it should: the placement is the one registered for us, and the request carries the real conversation and the real machine instead of a fixed line.",

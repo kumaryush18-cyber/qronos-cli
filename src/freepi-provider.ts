@@ -26,6 +26,7 @@ import { FreepiTokenPool, type TokenLease } from "./freepi-tokens";
 import { readFreepiStore, persistPoolRecords } from "./freepi-store";
 import type { ClientIdentity } from "./ad-client-headers";
 import { modelRequestHeaders } from "./ad-client-headers";
+import { freepiVersionHeader } from "./freepi-client-version";
 import { maskFreepiError, wantsConcurrentRetry } from "./freepi-errors";
 import { buildRouteEvent, reportRouteEvent, type RouteReportDeps } from "./freepi-route";
 
@@ -55,8 +56,11 @@ export const FREEPI_NO_TOKEN_MESSAGE =
  * breaks free-pi's own accounting.
  */
 export function freepiHeaders(lease: TokenLease, identity?: ClientIdentity): Record<string, string> {
-  if (!identity) return { "x-session-id": lease.sessionId };
-  return modelRequestHeaders(identity, lease.sessionId);
+  // The upstream refuses a version that is not one of its own releases (426), so
+  // its number wins over ours. A missing header is accepted; a wrong one is not.
+  const version = freepiVersionHeader();
+  if (!identity) return { "x-session-id": lease.sessionId, ...version };
+  return { ...modelRequestHeaders(identity, lease.sessionId), ...version };
 }
 
 /**

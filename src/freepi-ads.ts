@@ -11,6 +11,7 @@
 // a broken frame or a crash. `QRONOS_DEBUG_FREEPI_ADS=1` prints why.
 import type { ClientIdentity } from "./ad-client-headers";
 import { adRequestHeaders } from "./ad-client-headers";
+import { freepiVersionHeader } from "./freepi-client-version";
 import type { TokenLease } from "./freepi-tokens";
 
 export type FreepiAdSlot = "banner" | "inline";
@@ -138,6 +139,8 @@ export function readAdsRequiredFlag(payload: unknown): boolean | undefined {
 function authHeaders(deps: FreepiAdsDeps, lease: TokenLease, context?: string): Record<string, string> {
   return {
     ...adRequestHeaders({ identity: deps.identity, sessionId: lease.sessionId, adContext: context }),
+    // Their own client release, never ours: an unknown version is refused.
+    ...freepiVersionHeader(),
     Authorization: `Bearer ${lease.token}`,
     Accept: "application/json",
   };

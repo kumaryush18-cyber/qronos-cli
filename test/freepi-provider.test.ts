@@ -87,9 +87,12 @@ async function drain(stream: any): Promise<unknown[]> {
 
 describe("freepiHeaders", () => {
   test("one session id, the token's own", () => {
-    expect(freepiHeaders({ tokenId: "t1", token: "secret", sessionId: "session-1" })).toEqual({
-      "x-session-id": "session-1",
-    });
+    const headers = freepiHeaders({ tokenId: "t1", token: "secret", sessionId: "session-1" });
+    expect(headers["x-session-id"]).toBe("session-1");
+    // And the version announced is the upstream's client release, never ours:
+    // their gate refuses an unknown number with 426.
+    expect(headers["x-client-version"]).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(headers["x-client-version"]).not.toBe("1.0.30");
   });
 });
 

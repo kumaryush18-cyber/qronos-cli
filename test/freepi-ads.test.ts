@@ -111,7 +111,10 @@ describe("fetchFreepiAd", () => {
     expect(seen[0]?.Authorization).toBe("Bearer fp_token_one");
     expect(seen[0]?.["x-session-id"]).toBe(p.exportRecords()[0]!.sessionId);
     expect(seen[0]?.["x-ad-context"]).toBe("slow build");
-    expect(seen[0]?.["x-client-version"]).toBe("1.0.30");
+    // The upstream refuses a version that is not one of its own releases (426),
+    // so an ad request carries their number, never ours.
+    expect(seen[0]?.["x-client-version"]).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(seen[0]?.["x-client-version"]).not.toBe("1.0.30");
   });
 
   test("the token is free again after the answer", async () => {

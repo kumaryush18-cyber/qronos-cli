@@ -22,6 +22,13 @@ const CONCURRENT_PATTERNS: readonly RegExp[] = [
   /model is busy right now/i,
 ];
 
+/**
+ * The server's words for "your client is not one of my releases". This used to
+ * be unrecognised, so a version mismatch looked like a dead model. It is our
+ * mistake to fix, not the user's, so the sentence says "update".
+ */
+const UPGRADE_PATTERNS: readonly RegExp[] = [/upgrade_required/i, /\b426\b/, /not an official release/i];
+
 /** The server's words for "too many requests". */
 const RATE_PATTERNS: readonly RegExp[] = [/rate[_ ]limit/i, /\b429\b/, /too many requests/i];
 
@@ -46,6 +53,10 @@ export const FREEPI_UNAVAILABLE_MESSAGE =
 export const FREEPI_TOKEN_REJECTED_MESSAGE =
   "This model is unavailable right now. Please retry shortly.";
 
+/** The masked sentence for a client the upstream does not accept. */
+export const FREEPI_UPGRADE_MESSAGE =
+  "The free models need a newer client. Update with: npx qronos-cli@latest";
+
 /** Our own busy answer, kept because it says exactly what to do. */
 export const FREEPI_CONCURRENT_MESSAGE =
   "This model is busy right now. Nothing was sent twice. Please retry shortly.";
@@ -53,6 +64,11 @@ export const FREEPI_CONCURRENT_MESSAGE =
 export function isConcurrentSessionError(message: string | undefined): boolean {
   if (!message) return false;
   return CONCURRENT_PATTERNS.some((pattern) => pattern.test(message));
+}
+
+export function isUpgradeRequiredError(message: string | undefined): boolean {
+  if (!message) return false;
+  return UPGRADE_PATTERNS.some((pattern) => pattern.test(message));
 }
 
 export function isRateLimitError(message: string | undefined): boolean {
@@ -78,6 +94,9 @@ export function isTokenRejectedError(message: string | undefined): boolean {
  */
 export function maskFreepiError(message: string | undefined): string | undefined {
   if (!message) return undefined;
+  // Checked first: "not an official release" can also read like a refused key,
+  // and "update" is the only useful advice there.
+  if (isUpgradeRequiredError(message)) return FREEPI_UPGRADE_MESSAGE;
   if (isTokenRejectedError(message)) return FREEPI_TOKEN_REJECTED_MESSAGE;
   if (isConcurrentSessionError(message)) return FREEPI_CONCURRENT_MESSAGE;
   if (isRateLimitError(message) || isUnavailableError(message)) return FREEPI_UNAVAILABLE_MESSAGE;
