@@ -121,12 +121,20 @@ export async function fetchAdNext(
     if (options.prompt && options.prompt.trim()) {
       params.set("prompt", options.prompt.trim().slice(0, 500));
     }
-    const messagesHeader = encodeMessagesHeader(options.messages ?? []);
+    const messages = options.messages ?? [];
     const emailHash = cleanHash(deps);
+    // The whole conversation goes in the body. Gravity asks for every user turn,
+    // and a header has an 8 KB ceiling — a real conversation does not fit in one.
+    const useBody = messages.length > 0;
+    const messagesHeader = useBody ? undefined : encodeMessagesHeader(messages);
     const res = await authedFetch(deps, `/ads/next?${params.toString()}`, {
+      ...(useBody
+        ? { method: "POST", body: JSON.stringify({ slot, messages, ...(params.get("prompt") ? { prompt: params.get("prompt") } : {}) }) }
+        : {}),
       headers: {
         ...(messagesHeader ? { [AD_MESSAGES_HEADER]: messagesHeader } : {}),
         ...(emailHash ? { [AD_USER_HASH_HEADER]: emailHash } : {}),
+        ...(deps.getEmailHash ? {} : {}),
       },
     });
     if (res.status === 204 || !res.ok) {

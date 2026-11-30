@@ -47,9 +47,12 @@ export interface CreateAdsExtensionOptions {
   };
 }
 
-// Idle fallback refresh, plus a per-step refresh on turn_end capped at one
-// banner render per BANNER_MIN_REFRESH_MS (measured from the last render).
-const BANNER_REFRESH_MS = 10 * 60 * 1000;
+/**
+ * One ad request per user message, which is the rule the network states plainly:
+ * "do not cycle banners or refresh ads on a timer. Request ads when the user sends
+ * a new message." So there is no idle timer any more; a turn_end is the only
+ * trigger, and BANNER_MIN_REFRESH_MS stops two events in one turn from asking twice.
+ */
 const BANNER_MIN_REFRESH_MS = 60 * 1000;
 
 /** Init function the cli calls with baseUrl + a token getter, decoupled from any credential-store detail. */
@@ -91,7 +94,6 @@ export function createAdsExtension(opts: CreateAdsExtensionOptions): InlineExten
       // Timers are session-scoped resources: started in session_start, torn
       // down in session_shutdown, per pi's own extension guidance (never
       // started from the factory itself).
-      let bannerInterval: ReturnType<typeof setInterval> | undefined;
       let lastBannerAt = 0;
       let bannerInFlight = false;
       // Every trigger shares one throttle: skip while a render is pending or
@@ -133,11 +135,6 @@ export function createAdsExtension(opts: CreateAdsExtensionOptions): InlineExten
 
         await Promise.all([renderBanner(ctx, true), renderMeter(deps, ctx)]);
 
-        if (bannerInterval) clearInterval(bannerInterval);
-        bannerInterval = setInterval(() => {
-          void renderBanner(ctx);
-        }, BANNER_REFRESH_MS);
-        (bannerInterval as unknown as { unref?: () => void }).unref?.();
       });
 
       qronos.on("turn_end", async (event: any, ctx) => {
@@ -189,10 +186,6 @@ export function createAdsExtension(opts: CreateAdsExtensionOptions): InlineExten
 
       qronos.on("session_shutdown", () => {
         stopped = true;
-        if (bannerInterval) {
-          clearInterval(bannerInterval);
-          bannerInterval = undefined;
-        }
       });
     },
   };

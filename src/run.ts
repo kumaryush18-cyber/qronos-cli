@@ -273,6 +273,11 @@ export async function run(
         }
       }
       if (versionCheck.notice) deps.log(versionCheck.notice);
+      // The server says whether it proxies the free models. A user's own env wins,
+      // so `QRONOS_FREE_PROXY=0` is always a way back to the direct path.
+      if (typeof versionCheck.freeProxy === "boolean" && process.env.QRONOS_FREE_PROXY === undefined) {
+        process.env.QRONOS_FREE_PROXY = versionCheck.freeProxy ? "1" : "0";
+      }
     } catch {
       // Offline or network error: continue gracefully
     }

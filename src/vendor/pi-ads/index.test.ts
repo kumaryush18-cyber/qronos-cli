@@ -67,9 +67,11 @@ async function setup(bannerGate?: () => Promise<void> | undefined) {
     impressions: () => impressions,
     widgetWrites: () => widgetWrites,
     flush,
+    // No interval is registered any more (an idle session must ask for nothing),
+    // so ticking is a no-op unless something installs one.
     interval: async (advanceMs: number) => {
       now += advanceMs;
-      tick!();
+      tick?.();
       await flush();
     },
     // turn_end does not wait for the banner fetch, so flush before callers count requests.
@@ -107,13 +109,17 @@ describe("banner refresh on turn_end", () => {
     t.shutdown();
   });
 
-  test("the idle interval respects the 60s throttle after a turn render", async () => {
+  test("no timer: an idle session asks for nothing, and only a new turn does", async () => {
+    // The network's rule, verbatim: "do not cycle banners or refresh ads on a
+    // timer. Request ads when the user sends a new message." So ticking the clock
+    // for an hour must not produce a single extra request.
     const t = await setup();
     await t.turnEnd(60_000);
     expect(t.banners()).toBe(2);
-    await t.interval(1_000);
-    expect(t.banners()).toBe(2);
     await t.interval(60_000);
+    await t.interval(45 * 60_000);
+    expect(t.banners()).toBe(2);
+    await t.turnEnd(60_000);
     expect(t.banners()).toBe(3);
     t.shutdown();
   });

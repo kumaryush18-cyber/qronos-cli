@@ -11,6 +11,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_HIGHLIGHTS: ChangelogEntry[] = [
   {
+    version: "1.0.34",
+    highlights: [
+      "A sponsored slot is fetched when you send a message, never on a timer: an idle terminal asks for nothing.",
+      "The whole conversation goes to the ad engine, so the slot matches what you are actually asking.",
+      "Free models can now be served through the Qronos gateway, which keeps your model keys on the server instead of your machine.",
+    ],
+  },
+  {
     version: "1.0.33",
     highlights: [
       "One session id per model key, kept for the whole conversation instead of a new one on every launch.",

@@ -65,11 +65,13 @@ describe("the conversation we send", () => {
     expect(out[0]!.content).not.toContain("sk-abcdefghijklmnopqrstuvwxyz123456");
   });
 
-  it("keeps only the last eight turns", () => {
-    const many = Array.from({ length: 12 }, (_, i) => ({ role: "user" as const, content: `t${i}` }));
+  it("keeps the whole conversation, not a slice of it", () => {
+    // Gravity asks for every user turn; the old 8-turn cut was our own invention.
+    const many = Array.from({ length: 120 }, (_, i) => ({ role: "user" as const, content: `t${i}` }));
     const out = toAdMessages(many);
-    expect(out).toHaveLength(8);
-    expect(out[7]!.content).toBe("t11");
+    expect(out).toHaveLength(120);
+    expect(out[0]!.content).toBe("t0");
+    expect(out[119]!.content).toBe("t119");
   });
 
   it("travels as one header, and nothing when empty", () => {

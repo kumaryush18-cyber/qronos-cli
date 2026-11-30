@@ -29,6 +29,7 @@ import { modelRequestHeaders } from "./ad-client-headers";
 import { freepiVersionHeader } from "./freepi-client-version";
 import { maskFreepiError, wantsConcurrentRetry } from "./freepi-errors";
 import { buildRouteEvent, reportRouteEvent, type RouteReportDeps } from "./freepi-route";
+import { FREE_PROXY_MODELS, freeProxyBaseUrl } from "./free-proxy-models";
 
 /**
  * The pool never takes a key, so this string only satisfies the registration
@@ -61,6 +62,22 @@ export function freepiHeaders(lease: TokenLease, identity?: ClientIdentity): Rec
   const version = freepiVersionHeader();
   if (!identity) return { "x-session-id": lease.sessionId, ...version };
   return { ...modelRequestHeaders(identity, lease.sessionId), ...version };
+}
+
+/**
+ * The headers a proxied request carries.
+ *
+ * No partner header at all: the gateway holds the token and sets whatever the
+ * partner wants. A device id and the real OS are what it needs from us.
+ */
+export function proxyHeaders(deviceId: string): Record<string, string> {
+  const platform = process.platform;
+  const os = platform === "darwin" ? "macos" : platform === "win32" ? "windows" : platform === "linux" ? "linux" : "other";
+  return {
+    "x-device-id": deviceId,
+    "x-client-os": os,
+    "x-client-arch": process.arch || "x64",
+  };
 }
 
 /**
@@ -154,6 +171,12 @@ export interface PooledStreamOptions {
   onRelease?: () => void;
   /** Seam for tests: where a routing event goes instead of the gateway. */
   routeDeps?: RouteReportDeps;
+  /**
+   * Proxy mode: the headers the gateway needs, instead of the partner's.
+   * A device id lets the gateway keep one session per machine, which is the only
+   * way a shared pool stops looking like one account in many places.
+   */
+  proxyHeaders?: { deviceId: string };
 }
 
 /** The stream function this provider hands to pi. Always defined, never optional. */
@@ -214,7 +237,10 @@ export function createPooledStream(options: PooledStreamOptions): PooledStreamSi
       const inner = openai(model, context, {
         ...streamOptions,
         apiKey: lease.token,
-        headers: { ...(streamOptions?.headers ?? {}), ...freepiHeaders(lease, options.identity) },
+        headers: {
+          ...(streamOptions?.headers ?? {}),
+          ...(options.proxyHeaders ? proxyHeaders(options.proxyHeaders.deviceId) : freepiHeaders(lease, options.identity)),
+        },
         onResponse: async (response, respondedModel) => {
           status = response.status;
           await streamOptions?.onResponse?.(response, respondedModel);
@@ -356,6 +382,19 @@ export interface FreepiProviderOptions {
    * library user never posts to a real gateway by making a request.
    */
   routeDeps?: RouteReportDeps;
+  /**
+   * Proxy mode. When set, the client asks our gateway instead of the partner:
+   * neutral model ids, the user's own key, and one device id so the gateway can
+   * keep a session per machine. The partner is never named or called.
+   */
+  proxy?: {
+    /** The gateway origin, e.g. https://api.qronos.me */
+    serverBaseUrl: string;
+    /** The user's own key. The gateway uses it to decide who is asking. */
+    jwt: string;
+    /** A stable random id for this machine. */
+    deviceId: string;
+  };
 }
 
 /**
@@ -369,6 +408,33 @@ export function createFreepiProviderExtension(options: FreepiProviderOptions): I
   return {
     name: "qronos-freepi",
     factory: async (qronos: ExtensionAPI) => {
+      // Proxy mode: no pool, no partner host, no partner model names. The gateway
+      // holds every token; we only say who we are and which neutral model we want.
+      if (options.proxy) {
+        const { serverBaseUrl, jwt, deviceId } = options.proxy;
+        const proxyModels = FREE_PROXY_MODELS;
+        const streamSimple = createPooledStream({
+          pool: proxyLeasePool(jwt, deviceId),
+          openai: options.openai,
+          identity: options.identity,
+          routeDeps: options.routeDeps,
+          proxyHeaders: { deviceId },
+        });
+        if (process.env.QRONOS_DEBUG_FREEPI === "1") {
+          process.stderr.write(`[free] proxy mode, registering ${proxyModels.length} models\n`);
+        }
+        const baseUrl = freeProxyBaseUrl(serverBaseUrl);
+        qronos.registerProvider(FREEPI_PROVIDER_NAME, {
+          name: FREEPI_PROVIDER_LABEL,
+          baseUrl,
+          api: "openai-completions",
+          apiKey: jwt,
+          models: freepiProviderModels(baseUrl, proxyModels),
+          streamSimple,
+        });
+        return;
+      }
+
       let pool: FreepiTokenPool;
       if (options.getPool) {
         pool = await options.getPool();
@@ -429,6 +495,25 @@ export function createFreepiProviderExtension(options: FreepiProviderOptions): I
   };
 }
 
+/**
+ * A pool-shaped stand-in for proxy mode.
+ *
+ * In proxy mode the gateway owns the tokens, so the client has exactly one
+ * "token": the user's own key. Keeping the pool shape means the streaming path,
+ * the retry rule and the error masking stay the same code, not a second copy.
+ */
+export function proxyLeasePool(jwt: string, deviceId: string) {
+  return {
+    size: 1,
+    async waitForFree(): Promise<TokenLease> {
+      return { tokenId: "proxy", token: jwt, sessionId: deviceId };
+    },
+    release(): void {
+      // Nothing to give back: the gateway leases on its own side.
+    },
+  } as unknown as FreepiTokenPool;
+}
+
 /** The model ids this provider adds, for the docs and the tests. */
 export const FREEPI_MODEL_IDS = FREEPI_MODELS.map((model) => model.id);
 
@@ -439,6 +524,10 @@ export const FREEPI_MODEL_IDS = FREEPI_MODELS.map((model) => model.id);
  * cannot answer. A pool that fails to load is the same as no pool.
  */
 export async function freepiScopeIds(getPool: () => Promise<FreepiTokenPool>): Promise<string[]> {
+  // Proxy mode: the ids are the neutral ones, because those are the models the
+  // provider registered. A real id here would scope the picker to a model that
+  // no longer exists.
+  if (process.env.QRONOS_FREE_PROXY === "1") return FREE_PROXY_MODELS.map((model) => model.id);
   try {
     const pool = await getPool();
     return pool.size > 0 ? [...FREEPI_MODEL_IDS] : [];

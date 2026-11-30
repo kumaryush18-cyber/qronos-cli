@@ -15,12 +15,17 @@
 
 import { redactSecrets } from "./secret-redact";
 
-/** How many turns we send. The Gravity SDK forwards the last two itself. */
-export const AD_MAX_MESSAGES = 8;
-/** Per-message size guard. Not a relevance choice. */
-export const AD_MESSAGE_MAX_CHARS = 4_000;
+/**
+ * The whole conversation goes out. Gravity asks for every user turn, so these two
+ * are abuse guards, not budgets: one message at 200 000 characters (a whole
+ * repository pasted into one turn) and 400 turns.
+ */
+export const AD_MAX_MESSAGES = 400;
+export const AD_MESSAGE_MAX_CHARS = 200_000;
 /** The header the gateway reads. Base64url JSON, so a newline cannot break it. */
 export const AD_MESSAGES_HEADER = "x-ad-messages";
+/** The body route, used when the conversation is too big for a header. */
+export const AD_MESSAGES_MAX_HEADER_CHARS = 8_000;
 /** The header that carries a pre-hashed email. Never the address itself. */
 export const AD_USER_HASH_HEADER = "x-ad-user-hash";
 

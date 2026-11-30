@@ -45,6 +45,7 @@ import { AGENT_RULES } from "./agent-rules";
 import { loadMemoryPrompt } from "./memory-io";
 import { getFreepiCatalogPath, getFreepiTokensPath, getUserMemoryPath } from "./paths";
 import { createFreepiProviderExtension, freepiScopeIds } from "./freepi-provider";
+import { deviceIdPath, ensureDeviceId } from "./device-id";
 import { loadFreepiPool } from "./freepi-pool-singleton";
 import { fetchRemoteFreepiTokens, remoteRecords } from "./freepi-remote";
 import { clientIdentity } from "./ad-client-headers";
@@ -485,6 +486,16 @@ export function buildRuntimeOptions(opts: LaunchOptions, sessionId: string): Run
   const freepiExtension = createFreepiProviderExtension({
     getPool: getFreepiPool,
     identity: clientIdentity({ version: CLI_VERSION }),
+    // Proxy mode: the server says it holds the tokens, so the CLI names no partner
+    // host and asks our own gateway. Off unless QRONOS_FREE_PROXY=1.
+    proxy:
+      process.env.QRONOS_FREE_PROXY === "1" && opts.jwt
+        ? {
+            serverBaseUrl: opts.baseUrl,
+            jwt: opts.jwt,
+            deviceId: ensureDeviceId(deviceIdPath(opts.agentDir)),
+          }
+        : undefined,
     // F4: real context sizes from free-pi's catalogue, cached for an hour.
     getCatalog: async () => (await loadFreepiCatalog({ path: getFreepiCatalogPath() })).models,
     // Live routing for the admin panel: one silent event per request, carrying the

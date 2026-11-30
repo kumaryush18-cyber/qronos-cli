@@ -225,6 +225,9 @@ export const ClientVersionResponseSchema = z.object({
   // is the picker label. Optional so a plain response still parses — the CLI
   // falls back to the single `model` field.
   models: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  // True when the server proxies the free models itself, so the client asks our
+  // gateway instead of the upstream. Optional: an old server omits it.
+  freeProxy: z.boolean().optional(),
   // Server-chosen Fusion models (catalog ids). Optional: old servers omit it.
   fusion: z.object({ planner: z.string(), executor: z.string() }).optional(),
 });
