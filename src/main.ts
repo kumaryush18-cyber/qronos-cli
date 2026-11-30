@@ -112,7 +112,7 @@ async function main(): Promise<void> {
           baseUrl: DEFAULT_BASE_URL,
           jwt: await loadJwt(getCredentialsPath()),
         });
-        return result.ok ? remoteRecords(result.tokens) : [];
+        return result.ok ? remoteRecords(result.entries) : [];
       },
       log: (line) => console.log(line),
       error: (line) => console.error(line),

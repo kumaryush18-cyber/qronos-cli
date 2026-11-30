@@ -331,9 +331,9 @@ export function buildRuntimeOptions(opts: LaunchOptions, sessionId: string): Run
       return [];
     }
     if (process.env.QRONOS_DEBUG_FREEPI === "1") {
-      process.stderr.write(`[freepi] shared pool: ${result.tokens.length} token(s)\n`);
+      process.stderr.write(`[freepi] shared pool: ${result.entries.length} token(s)\n`);
     }
-    return remoteRecords(result.tokens);
+    return remoteRecords(result.entries);
   };
   const getFreepiPool = () => loadFreepiPool({ remote: loadRemoteFreepiRecords });
   const adsExtension: InlineExtension | undefined = adsEnabled
@@ -755,7 +755,7 @@ export async function launchPi(opts: LaunchOptions): Promise<string> {
         path: getFreepiTokensPath(),
         remote: async () => {
           const result = await fetchRemoteFreepiTokens({ baseUrl: opts.baseUrl, jwt: opts.jwt });
-          return result.ok ? remoteRecords(result.tokens) : [];
+          return result.ok ? remoteRecords(result.entries) : [];
         },
       }),
     );

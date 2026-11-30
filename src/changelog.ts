@@ -11,6 +11,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_HIGHLIGHTS: ChangelogEntry[] = [
   {
+    version: "1.0.33",
+    highlights: [
+      "One session id per model key, kept for the whole conversation instead of a new one on every launch.",
+      "A sponsored slot is asked for with the placement registered on our side, and its impression is recorded once per ad that is drawn.",
+    ],
+  },
+  {
     version: "1.0.32",
     highlights: [
       "The free models answer again: they are requested with the version the upstream network accepts, so a refused client can no longer look like a dead model.",

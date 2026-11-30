@@ -21,8 +21,10 @@ export const FREEPI_REMOTE_MAX_TOKENS = 16;
 /** Shorter than any real free-pi token. */
 const MIN_TOKEN_LENGTH = 20;
 
+export type RemotePoolEntry = { token: string; sessionId?: string };
+
 export type RemotePoolResult =
-  | { ok: true; tokens: string[] }
+  | { ok: true; entries: RemotePoolEntry[] }
   | { ok: false; reason: "no-key" | "unauthorized" | "empty" | "unreachable" | "bad-shape"; message: string };
 
 export interface RemotePoolOptions {
@@ -79,11 +81,11 @@ export async function fetchRemoteFreepiTokens(options: RemotePoolOptions): Promi
   }
 
   const body = await safeJson(response);
-  const tokens = readTokenList(body);
-  if (!tokens || tokens.length === 0) {
+  const entries = readTokenEntries(body);
+  if (!entries || entries.length === 0) {
     return { ok: false, reason: "bad-shape", message: "Qronos sent no usable free-pi token." };
   }
-  return { ok: true, tokens };
+  return { ok: true, entries };
 }
 
 async function safeJson(response: Response): Promise<Record<string, unknown> | undefined> {
@@ -102,10 +104,23 @@ async function safeJson(response: Response): Promise<Record<string, unknown> | u
  * trusted pool is worse than none.
  */
 export function readTokenList(body: unknown): string[] | undefined {
+  const entries = readTokenEntries(body);
+  return entries?.map((entry) => entry.token);
+}
+
+/**
+ * The tokens together with the session id the server binds to each one.
+ *
+ * The session id is the whole reason this shape exists: the network refuses one
+ * account seen under two session ids, and a fresh random id per launch was the
+ * bug. The server owns the value, every machine uses the same one, and a reply
+ * without it is still usable (the record then derives a stable id of its own).
+ */
+export function readTokenEntries(body: unknown): RemotePoolEntry[] | undefined {
   if (!body || typeof body !== "object") return undefined;
   const list = (body as { tokens?: unknown }).tokens;
   if (!Array.isArray(list)) return undefined;
-  const out: string[] = [];
+  const out: RemotePoolEntry[] = [];
   for (const entry of list) {
     if (!entry || typeof entry !== "object") return undefined;
     const token = (entry as { token?: unknown }).token;
@@ -113,7 +128,12 @@ export function readTokenList(body: unknown): string[] | undefined {
     const trimmed = token.trim();
     if (trimmed.length < MIN_TOKEN_LENGTH) return undefined;
     if (/\s/.test(trimmed)) return undefined;
-    if (!out.includes(trimmed)) out.push(trimmed);
+    const rawSession = (entry as { session_id?: unknown }).session_id;
+    const sessionId =
+      typeof rawSession === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(rawSession.trim())
+        ? rawSession.trim()
+        : undefined;
+    if (!out.some((row) => row.token === trimmed)) out.push({ token: trimmed, ...(sessionId ? { sessionId } : {}) });
     if (out.length >= FREEPI_REMOTE_MAX_TOKENS) break;
   }
   return out;
@@ -125,11 +145,18 @@ export function readTokenList(body: unknown): string[] | undefined {
  * Ids start with `srv-`, so they can never collide with the `t1`-style ids a
  * saved file uses, and a remote token is never written back to disk.
  */
-export function remoteRecords(tokens: readonly string[], label?: string): FreepiTokenRecord[] {
+export function remoteRecords(tokens: readonly (string | RemotePoolEntry)[], label?: string): FreepiTokenRecord[] {
   const records: FreepiTokenRecord[] = [];
-  for (const token of tokens) {
+  for (const entry of tokens) {
+    const token = typeof entry === "string" ? entry : entry.token;
+    const sessionId = typeof entry === "string" ? undefined : entry.sessionId;
     const record = makeTokenRecord(token, records, label?.trim() || "server");
-    records.push({ ...record, id: `srv-${records.length + 1}` });
+    // The server owns the session id for a pooled token. Using it verbatim is the
+    // fix for "one account, one session id": every machine that leases this token
+    // announces the same value. Without one, the id falls back to the slot id, so
+    // it is still stable across launches instead of a new random value each time.
+    const id = `srv-${records.length + 1}`;
+    records.push({ ...record, id, sessionId: sessionId ?? `qronos-${id}` });
   }
   return records;
 }

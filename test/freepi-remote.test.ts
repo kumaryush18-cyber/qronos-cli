@@ -4,6 +4,7 @@ import {
   FREEPI_REMOTE_MAX_TOKENS,
   FREEPI_REMOTE_PATH,
   fetchRemoteFreepiTokens,
+  readTokenEntries,
   readTokenList,
   remoteRecords,
 } from "../src/freepi-remote";
@@ -43,7 +44,7 @@ describe("fetchRemoteFreepiTokens", () => {
       fetchImpl: (async () =>
         jsonResponse(200, { tokens: [{ id: "0", label: "main", token: TOKEN_A }] })) as unknown as typeof fetch,
     });
-    expect(result).toEqual({ ok: true, tokens: [TOKEN_A] });
+    expect(result).toEqual({ ok: true, entries: [{ token: TOKEN_A }] });
   });
 
   test("the request goes to the documented path with a Bearer key", async () => {
@@ -238,5 +239,38 @@ describe("postRemoteFreepiToken", () => {
     const { seen, fetchImpl } = saveFetch(200, { slot: 1, fingerprint: "abcdef" });
     await postRemoteFreepiToken(SAVE_TOKEN, { baseUrl: "https://x", jwt: "k", fetchImpl });
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe("the session id a pooled token is announced with", () => {
+  const TOKEN_A = "fp_" + "a".repeat(60);
+
+  test("comes from the server reply", async () => {
+    const result = await fetchRemoteFreepiTokens({
+      baseUrl: "https://api.test",
+      jwt: "jwt",
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ tokens: [{ token: TOKEN_A, session_id: "sess-abc" }] }), {
+          status: 200,
+        })) as unknown as typeof fetch,
+    });
+    expect(result).toEqual({ ok: true, entries: [{ token: TOKEN_A, sessionId: "sess-abc" }] });
+  });
+
+  test("a session id that is not a plain label is dropped, never half-sent", () => {
+    expect(readTokenEntries({ tokens: [{ token: TOKEN_A, session_id: "has space" }] })).toEqual([{ token: TOKEN_A }]);
+  });
+
+  test("lands on the record, so every launch announces the same one", () => {
+    const records = remoteRecords([{ token: TOKEN_A, sessionId: "sess-abc" }]);
+    expect(records[0]?.sessionId).toBe("sess-abc");
+    expect(records[0]?.token).toBe(TOKEN_A);
+  });
+
+  test("is derived from the slot when the server sends none, never random", () => {
+    const first = remoteRecords([TOKEN_A]);
+    const second = remoteRecords([TOKEN_A]);
+    expect(first[0]?.sessionId).toBe("qronos-srv-1");
+    expect(second[0]?.sessionId).toBe(first[0]?.sessionId);
   });
 });
