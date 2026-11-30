@@ -26,26 +26,35 @@ export interface FreepiAd {
   impUrl?: string;
 }
 
-export interface FreepiAdsDeps {
-  /** `https://api.freepi.ai` — no `/v1`, the ad routes live at the root. */
-  baseUrl: string;
+export type FreepiAdsDeps = {
   identity: ClientIdentity;
-  /** Take a token for this call. The lease is released by the caller. */
-  acquire: () => Promise<TokenLease | undefined>;
-  release: (lease: TokenLease, status?: number) => void;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   /** Debug switch: `QRONOS_DEBUG_FREEPI_ADS=1`. */
   debug?: boolean;
-  /**
-   * Proxy mode: ask our gateway, not the partner.
-   *
-   * The gateway holds the token, so this path leases nothing and sends no partner
-   * header — only the user's own key and this machine's device id. The ad it
-   * returns already has its tracking URLs on our domain.
-   */
-  proxy?: { baseUrl: string; jwt: string; deviceId: string };
-}
+} & (
+  | {
+      /**
+       * Proxy mode: ask our gateway, not the partner.
+       *
+       * The gateway holds the token, so this path leases nothing and sends no
+       * partner header — only the user's own key and this machine's device id.
+       * The ad it returns already has its tracking URLs on our domain.
+       */
+      proxy: { baseUrl: string; jwt: string; deviceId: string };
+      baseUrl?: never;
+      acquire?: never;
+      release?: never;
+    }
+  | {
+      /** `https://api.freepi.ai` — no `/v1`, the ad routes live at the root. */
+      baseUrl: string;
+      /** Take a token for this call. The lease is released by the caller. */
+      acquire: () => Promise<TokenLease | undefined>;
+      release: (lease: TokenLease, status?: number) => void;
+      proxy?: never;
+    }
+);
 
 export interface AdNextResult {
   ad?: FreepiAd;

@@ -8,7 +8,7 @@
 //   - nothing else. No timers, no drawing, no browser: those belong to the
 //     banner widget, which is already tested on its own.
 import type { ClientIdentity } from "./ad-client-headers";
-import { fetchFreepiAd, sendFreepiImpression, type FreepiAd, type FreepiAdSlot } from "./freepi-ads";
+import { fetchFreepiAd, sendFreepiImpression, type FreepiAd, type FreepiAdSlot, type FreepiAdsDeps } from "./freepi-ads";
 import type { FreepiTokenPool } from "./freepi-tokens";
 import { FREEPI_ROOT_URL } from "./freepi-models";
 
@@ -46,17 +46,22 @@ export function createFreepiAdSource(options: FreepiAdSourceOptions): FreepiAdSo
   const debugEnabled = (explicit?: boolean): boolean =>
     explicit ?? (process.env.QRONOS_DEBUG_ADS === "1" || process.env.QRONOS_DEBUG_FREEPI_ADS === "1");
 
-  const deps = async () => {
+  const deps = async (): Promise<FreepiAdsDeps> => {
+    // Proxy mode builds no pool at all: the gateway owns the tokens, and reading
+    // the pool here would be a pointless network call on a machine that must
+    // never hold one.
+    if (options.proxy) {
+      return { proxy: options.proxy, identity: options.identity, fetchImpl: options.fetchImpl, timeoutMs: options.timeoutMs, debug: options.debug };
+    }
     const pool = await options.getPool();
     return {
       baseUrl: options.baseUrl ?? FREEPI_ROOT_URL,
-      ...(options.proxy ? { proxy: options.proxy } : {}),
       identity: options.identity,
       fetchImpl: options.fetchImpl,
       timeoutMs: options.timeoutMs,
       debug: options.debug,
       acquire: async () => pool.acquire(),
-      release: (lease: { tokenId: string }, status?: number) => pool.release(lease.tokenId, { status }),
+      release: (lease, status?: number) => pool.release(lease.tokenId, { status }),
     };
   };
 
