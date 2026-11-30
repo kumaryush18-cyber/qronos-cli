@@ -46,6 +46,7 @@ import { loadMemoryPrompt } from "./memory-io";
 import { getFreepiCatalogPath, getFreepiTokensPath, getUserMemoryPath } from "./paths";
 import { createFreepiProviderExtension, freepiScopeIds } from "./freepi-provider";
 import { deviceIdPath, ensureDeviceId } from "./device-id";
+import { freeProxyBaseUrl } from "./free-proxy-models";
 import { loadFreepiPool } from "./freepi-pool-singleton";
 import { fetchRemoteFreepiTokens, remoteRecords } from "./freepi-remote";
 import { clientIdentity } from "./ad-client-headers";
@@ -312,6 +313,18 @@ export function buildRuntimeOptions(opts: LaunchOptions, sessionId: string): Run
   // and must not ask a sponsor network for a creative, so the whole ad surface
   // (banner, inline card, meter) is skipped outside a real terminal.
   const adsEnabled = opts.interactive ?? process.stdout.isTTY === true;
+  // Proxy mode: the server holds the free-model tokens and says so through
+  // `/client-version` (see run.ts). Every free-model call — chat and ad — then
+  // goes to our own gateway, and this machine sends a stable device id so the
+  // gateway can keep one session per machine.
+  const freeProxy =
+    process.env.QRONOS_FREE_PROXY === "1" && opts.jwt
+      ? {
+          serverBaseUrl: opts.baseUrl,
+          jwt: opts.jwt,
+          deviceId: ensureDeviceId(deviceIdPath(opts.agentDir)),
+        }
+      : undefined;
   // F3: the free-pi ad source. One pool for the whole process, shared with the
   // provider, so an ad request and a model request never take the same token at
   // the same moment. Built lazily: a launch never waits on a network read.
@@ -353,6 +366,17 @@ export function buildRuntimeOptions(opts: LaunchOptions, sessionId: string): Run
           identity: clientIdentity({ version: CLI_VERSION }),
           isActiveModel: (ctx) => isFreepiActiveModel(ctx.model?.provider, ctx.model?.id),
           onAdsRequired: setFreepiAdsRequired,
+          // Proxy mode: the ad comes from our gateway too, so no partner host and no
+          // token pool are touched on this machine.
+          ...(freeProxy
+            ? {
+                proxy: {
+                  baseUrl: freeProxyBaseUrl(opts.baseUrl),
+                  jwt: freeProxy.jwt,
+                  deviceId: freeProxy.deviceId,
+                },
+              }
+            : {}),
         },
       })
     : undefined;
@@ -488,14 +512,7 @@ export function buildRuntimeOptions(opts: LaunchOptions, sessionId: string): Run
     identity: clientIdentity({ version: CLI_VERSION }),
     // Proxy mode: the server says it holds the tokens, so the CLI names no partner
     // host and asks our own gateway. Off unless QRONOS_FREE_PROXY=1.
-    proxy:
-      process.env.QRONOS_FREE_PROXY === "1" && opts.jwt
-        ? {
-            serverBaseUrl: opts.baseUrl,
-            jwt: opts.jwt,
-            deviceId: ensureDeviceId(deviceIdPath(opts.agentDir)),
-          }
-        : undefined,
+    proxy: freeProxy ?? undefined,
     // F4: real context sizes from free-pi's catalogue, cached for an hour.
     getCatalog: async () => (await loadFreepiCatalog({ path: getFreepiCatalogPath() })).models,
     // Live routing for the admin panel: one silent event per request, carrying the

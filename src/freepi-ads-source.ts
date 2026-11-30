@@ -23,6 +23,8 @@ export interface FreepiAdSourceOptions {
   debug?: boolean;
   /** Called whenever the server says impressions are not counted. */
   onAdsRequired?: (value: boolean) => void;
+  /** Proxy mode: our gateway holds the token, so no pool is read here. */
+  proxy?: { baseUrl: string; jwt: string; deviceId: string };
 }
 
 export interface FreepiAdSource {
@@ -48,6 +50,7 @@ export function createFreepiAdSource(options: FreepiAdSourceOptions): FreepiAdSo
     const pool = await options.getPool();
     return {
       baseUrl: options.baseUrl ?? FREEPI_ROOT_URL,
+      ...(options.proxy ? { proxy: options.proxy } : {}),
       identity: options.identity,
       fetchImpl: options.fetchImpl,
       timeoutMs: options.timeoutMs,

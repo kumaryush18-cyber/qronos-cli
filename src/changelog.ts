@@ -11,6 +11,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_HIGHLIGHTS: ChangelogEntry[] = [
   {
+    version: "1.0.35",
+    highlights: [
+      "The free models and their sponsored slot can both be served through the Qronos gateway, so a machine never needs to know the model host.",
+      "An impression now counts on the Qronos side when it is drawn, and only then.",
+    ],
+  },
+  {
     version: "1.0.34",
     highlights: [
       "A sponsored slot is fetched when you send a message, never on a timer: an idle terminal asks for nothing.",

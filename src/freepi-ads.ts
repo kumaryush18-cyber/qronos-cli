@@ -37,6 +37,14 @@ export interface FreepiAdsDeps {
   timeoutMs?: number;
   /** Debug switch: `QRONOS_DEBUG_FREEPI_ADS=1`. */
   debug?: boolean;
+  /**
+   * Proxy mode: ask our gateway, not the partner.
+   *
+   * The gateway holds the token, so this path leases nothing and sends no partner
+   * header — only the user's own key and this machine's device id. The ad it
+   * returns already has its tracking URLs on our domain.
+   */
+  proxy?: { baseUrl: string; jwt: string; deviceId: string };
 }
 
 export interface AdNextResult {
@@ -154,6 +162,15 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
+/** The headers a proxied ad call carries: our key, our device id, nothing else. */
+export function proxyAdHeaders(proxy: { jwt: string; deviceId: string }): Record<string, string> {
+  return {
+    Authorization: `Bearer ${proxy.jwt}`,
+    "x-device-id": proxy.deviceId,
+    Accept: "application/json",
+  };
+}
+
 /**
  * Ask for one ad.
  *
@@ -165,9 +182,34 @@ export async function fetchFreepiAd(
   slot: FreepiAdSlot,
   context?: string,
 ): Promise<AdNextResult> {
+  const doFetch = deps.fetchImpl ?? fetch;
+  const timeout = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  // Proxy mode: no lease, no partner host, no partner version header.
+  if (deps.proxy) {
+    const query = new URLSearchParams({ slot });
+    if (context) query.set("prompt", context);
+    try {
+      const response = await doFetch(`${deps.proxy.baseUrl}/ads/next?${query.toString()}`, {
+        method: "GET",
+        headers: proxyAdHeaders(deps.proxy),
+        signal: AbortSignal.timeout(timeout),
+      });
+      if (response.status === 204) return { adsRequired: false, adsRequiredKnown: false, note: "204 no ad" };
+      if (!response.ok) return { adsRequired: false, adsRequiredKnown: false, note: `http ${response.status}` };
+      const payload = await readJson(response);
+      const flag = readAdsRequiredFlag(payload);
+      const ad = normalizeFreepiAd(payload);
+      const adsRequired = flag === true;
+      if (!ad) return { adsRequired, adsRequiredKnown: flag !== undefined, note: "unknown ad shape" };
+      return { ad, adsRequired, adsRequiredKnown: flag !== undefined };
+    } catch (error) {
+      return { adsRequired: false, adsRequiredKnown: false, note: `fetch failed: ${(error as Error).message}` };
+    }
+  }
+
   const lease = await deps.acquire();
   if (!lease) return { adsRequired: false, adsRequiredKnown: false, note: "no free token" };
-  const doFetch = deps.fetchImpl ?? fetch;
   let status: number | undefined;
   try {
     const url = `${deps.baseUrl}/ads/next?slot=${encodeURIComponent(slot)}`;
@@ -216,9 +258,27 @@ export async function sendFreepiImpression(
   options: { impFired: boolean },
 ): Promise<ImpressionResult> {
   if (!options.impFired) return { ok: false, adsRequired: false, adsRequiredKnown: false, skipped: true };
+  const doFetch = deps.fetchImpl ?? fetch;
+
+  // Proxy mode: the gateway counts it, then reports upstream itself.
+  if (deps.proxy) {
+    try {
+      const response = await doFetch(`${deps.proxy.baseUrl}/ads/impression`, {
+        method: "POST",
+        headers: { ...proxyAdHeaders(deps.proxy), "Content-Type": "application/json" },
+        body: JSON.stringify({ ad_id: ad.adId, click_token: ad.clickToken, imp_fired: true }),
+        signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      });
+      const payload = response.ok ? await readJson(response) : undefined;
+      const flag = readAdsRequiredFlag(payload);
+      return { ok: response.ok, adsRequired: flag === true, adsRequiredKnown: flag !== undefined };
+    } catch {
+      return { ok: false, adsRequired: false, adsRequiredKnown: false };
+    }
+  }
+
   const lease = await deps.acquire();
   if (!lease) return { ok: false, adsRequired: false, adsRequiredKnown: false };
-  const doFetch = deps.fetchImpl ?? fetch;
   let status: number | undefined;
   try {
     const response = await doFetch(`${deps.baseUrl}/ads/impression`, {

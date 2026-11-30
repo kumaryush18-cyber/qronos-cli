@@ -42,6 +42,8 @@ export interface CreateAdsExtensionOptions {
     isActiveModel: (ctx: ExtensionContext) => boolean;
     fetchImpl?: typeof fetch;
     onAdsRequired?: (value: boolean) => void;
+    /** Proxy mode: ask our gateway with the user's own key. No pool involved. */
+    proxy?: { baseUrl: string; jwt: string; deviceId: string };
     /** Seam: the ad source, so a test needs no token pool. */
     source?: import("../../freepi-ads-source").FreepiAdSource;
   };
