@@ -8,9 +8,7 @@ import type { SelfUpdateOutcome } from "./self-update";
 import type { ClientVersionCheck } from "./update-check";
 import { CLI_VERSION } from "./version";
 import { DEFAULT_MODEL_ID } from "./provider";
-import { isFreepiModel } from "./freepi-models";
 import { maybeWhatsNew } from "./whats-new";
-import { refreshFreepiClientVersion } from "./freepi-client-version";
 import { type RunOptions, parseCliArgs } from "./cli-args";
 import { PROVIDER_PRESETS } from "./provider";
 import type { FirstRunOutcome } from "./first-run";
@@ -120,7 +118,11 @@ export async function run(
   // returning user never sees setup again. Explicit flags still win.
   if (deps.connectionsPath && !options.provider && !options.baseUrl) {
     const saved = activeConnection(await loadConnectionFile(deps.connectionsPath));
-    if (saved) {
+    // A pick that names the provider this build no longer ships must not turn into
+    // a dead endpoint with a dead model id. Only that one name is refused: a custom
+    // OpenAI-compatible endpoint a user saved themselves still works.
+    const savedProviderIsKnown = saved ? saved.provider !== "free" : false;
+    if (saved && savedProviderIsKnown) {
       providerKey = saved.provider;
       preset = PROVIDER_PRESETS[providerKey];
       isDirectThirdParty = true;
@@ -273,19 +275,13 @@ export async function run(
         }
       }
       if (versionCheck.notice) deps.log(versionCheck.notice);
-      // The server says whether it proxies the free models. A user's own env wins,
-      // so `QRONOS_FREE_PROXY=0` is always a way back to the direct path.
-      if (typeof versionCheck.freeProxy === "boolean" && process.env.QRONOS_FREE_PROXY === undefined) {
-        process.env.QRONOS_FREE_PROXY = versionCheck.freeProxy ? "1" : "0";
-      }
     } catch {
       // Offline or network error: continue gracefully
     }
   }
 
-  // The free models are asked for with the upstream's own client version, not
-  // ours; refresh it in the background so the value is theirs, not a guess.
-  void refreshFreepiClientVersion().catch(() => {});
+  // No shared model keys: the CLI talks to the Qronos gateway with the user's own
+  // key, and nothing else.
 
   const whatsNew = maybeWhatsNew(CLI_VERSION, deps.agentDir);
   if (whatsNew) deps.log(whatsNew);
@@ -304,15 +300,6 @@ export async function run(
   }
 
   const activeModel = options.model || versionCheck.model || selectedModel;
-  // A free-pi id cannot be chosen with `--model`: the gateway catalogue is read
-  // before the free-pi provider loads. Say the way that works instead of
-  // letting the gateway answer "unknown model".
-  if (options.model && isFreepiModel(options.model) && providerKey === "qronos") {
-    deps.log(
-      `\n[!] "${options.model}" is not a Qronos gateway model.\n` +
-        `    Start without --model, then pick the model inside:  /model\n`,
-    );
-  }
   if (!activeModel && !isDirectThirdParty) {
     deps.log(
       `\n[!] The server sent no model catalog. Falling back to "${DEFAULT_MODEL_ID}".\n` +

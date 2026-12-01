@@ -121,10 +121,8 @@ describe("closed extension list (#28 R20, SB1)", () => {
     // editor that says "Waiting for 1 dynamic workflow to finish" while a
     // background run is live. A widget and one shared counter; no tool, no
     // model call, and its ticker stops the moment the last run ends.
-    // 2026-11-25: to thirty-five with qronos-freepi: the four free-pi models,
-    // served through the token pool one request at a time per key. It registers
-    // a provider only when a token was saved, so the list is stable while no
-    // model call happens on its own.
+    // 2026-12-01: back to thirty-four. The free-model provider is gone, and with
+    // it the only provider this CLI used to register on someone else's behalf.
     expect([...opts.extensionNames].sort()).toEqual(
       [
         "qronos-ads",
@@ -161,7 +159,6 @@ describe("closed extension list (#28 R20, SB1)", () => {
         "qronos-compact",
         "qronos-workflow",
         "qronos-workflow-waiting",
-        "qronos-freepi",
       ].sort(),
     );
   });

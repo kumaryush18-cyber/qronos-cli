@@ -11,8 +11,6 @@ export interface ClientVersionCheck {
   models?: Array<{ id: string; name: string }>;
   /** Optional one-line startup notice. */
   notice?: string;
-  /** True when the server proxies the free models; the client then asks our gateway. */
-  freeProxy?: boolean;
   /** Server-chosen Fusion planner/executor catalog ids. */
   fusion?: { planner: string; executor: string };
 }
@@ -66,12 +64,11 @@ export async function checkClientVersion(
     if (res.ok) {
       const parsed = ClientVersionResponseSchema.safeParse(await res.json());
       if (parsed.success) {
-        const { min, latest, model, models, notice, fusion, freeProxy } = parsed.data;
+        const { min, latest, model, models, notice, fusion } = parsed.data;
         if (model) result.model = model;
         if (models && models.length > 0) result.models = models;
         if (notice) result.notice = notice;
         if (fusion) result.fusion = fusion;
-        if (typeof freeProxy === "boolean") result.freeProxy = freeProxy;
 
         if (compareVersions(cliVersion, min) === -1) result.action = "block";
         else if (compareVersions(cliVersion, latest) === -1) result.action = "notice";

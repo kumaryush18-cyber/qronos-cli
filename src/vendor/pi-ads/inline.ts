@@ -24,7 +24,7 @@ export interface InlineRenderer {
   ): Promise<void>;
   /** Reset turn count / visibility — called on session_start so a /new or /resume starts cadence fresh. */
   reset(ctx: ExtensionContext): void;
-  /** Remove the card from the screen now. Used when a free-pi model takes over. */
+  /** Remove the card from the screen now. */
   clear(ctx: ExtensionContext): void;
 }
 

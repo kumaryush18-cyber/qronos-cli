@@ -43,16 +43,8 @@ import { ensureUiDefaults, installSmoothScrolling } from "./ui-defaults";
 import { resolveTuiMode } from "./env";
 import { AGENT_RULES } from "./agent-rules";
 import { loadMemoryPrompt } from "./memory-io";
-import { getFreepiCatalogPath, getFreepiTokensPath, getUserMemoryPath } from "./paths";
-import { createFreepiProviderExtension, freepiScopeIds } from "./freepi-provider";
-import { deviceIdPath, ensureDeviceId } from "./device-id";
-import { freeProxyBaseUrl } from "./free-proxy-models";
-import { loadFreepiPool } from "./freepi-pool-singleton";
-import { fetchRemoteFreepiTokens, remoteRecords } from "./freepi-remote";
+import { getUserMemoryPath } from "./paths";
 import { clientIdentity } from "./ad-client-headers";
-import { isFreepiActiveModel, FREEPI_PROVIDER_NAME } from "./freepi-models";
-import { setFreepiAdsRequired } from "./freepi-ads-state";
-import { loadFreepiCatalog } from "./freepi-catalog";
 import { CLI_VERSION } from "./version";
 import { createToolGuardExtension } from "./tool-guard";
 import { installBugHandler } from "./bug-report";
@@ -313,43 +305,6 @@ export function buildRuntimeOptions(opts: LaunchOptions, sessionId: string): Run
   // and must not ask a sponsor network for a creative, so the whole ad surface
   // (banner, inline card, meter) is skipped outside a real terminal.
   const adsEnabled = opts.interactive ?? process.stdout.isTTY === true;
-  // Proxy mode: the server holds the free-model tokens and says so through
-  // `/client-version` (see run.ts). Every free-model call — chat and ad — then
-  // goes to our own gateway, and this machine sends a stable device id so the
-  // gateway can keep one session per machine.
-  const freeProxy =
-    process.env.QRONOS_FREE_PROXY === "1" && opts.jwt
-      ? {
-          serverBaseUrl: opts.baseUrl,
-          jwt: opts.jwt,
-          deviceId: ensureDeviceId(deviceIdPath(opts.agentDir)),
-        }
-      : undefined;
-  // F3: the free-pi ad source. One pool for the whole process, shared with the
-  // provider, so an ad request and a model request never take the same token at
-  // the same moment. Built lazily: a launch never waits on a network read.
-  /**
-   * The shared free-pi pool from the qronos-ai admin panel.
-   *
-   * This is the only source. There is no file and no environment fallback, so a
-   * broken pool is visible instead of being hidden by a stale local token. A
-   * failure is an empty pool with one plain line, never a broken start: the free
-   * models simply do not appear in `/model`.
-   */
-  const loadRemoteFreepiRecords = async () => {
-    const result = await fetchRemoteFreepiTokens({ baseUrl: opts.baseUrl, jwt: opts.jwt });
-    if (!result.ok) {
-      if (result.reason !== "no-key" && process.env.QRONOS_DEBUG_FREEPI === "1") {
-        process.stderr.write(`[freepi] shared pool: ${result.reason}\n`);
-      }
-      return [];
-    }
-    if (process.env.QRONOS_DEBUG_FREEPI === "1") {
-      process.stderr.write(`[freepi] shared pool: ${result.entries.length} token(s)\n`);
-    }
-    return remoteRecords(result.entries);
-  };
-  const getFreepiPool = () => loadFreepiPool({ remote: loadRemoteFreepiRecords });
   const adsExtension: InlineExtension | undefined = adsEnabled
     ? createAdsExtension({
         baseUrl: adsBaseUrl,
@@ -360,23 +315,6 @@ export function buildRuntimeOptions(opts: LaunchOptions, sessionId: string): Run
         getGravityContext: opts.getGravityContext,
         onBannerAd: (u) => {
           advertiserUrl = u;
-        },
-        freepi: {
-          getPool: getFreepiPool,
-          identity: clientIdentity({ version: CLI_VERSION }),
-          isActiveModel: (ctx) => isFreepiActiveModel(ctx.model?.provider, ctx.model?.id),
-          onAdsRequired: setFreepiAdsRequired,
-          // Proxy mode: the ad comes from our gateway too, so no partner host and no
-          // token pool are touched on this machine.
-          ...(freeProxy
-            ? {
-                proxy: {
-                  baseUrl: freeProxyBaseUrl(opts.baseUrl),
-                  jwt: freeProxy.jwt,
-                  deviceId: freeProxy.deviceId,
-                },
-              }
-            : {}),
         },
       })
     : undefined;
@@ -504,21 +442,6 @@ export function buildRuntimeOptions(opts: LaunchOptions, sessionId: string): Run
   //   stream rules: stop a turn the moment a banned pattern is streamed
   const advisorConfig = parseAdvisorConfig(process.env as Record<string, string | undefined>);
   const advisorExtension = createAdvisorExtension({ config: advisorConfig });
-  // F2: the four free-pi models, served through the token pool. The factory
-  // registers nothing when no token is saved, so a user who never added one
-  // sees no extra provider in /model.
-  const freepiExtension = createFreepiProviderExtension({
-    getPool: getFreepiPool,
-    identity: clientIdentity({ version: CLI_VERSION }),
-    // Proxy mode: the server says it holds the tokens, so the CLI names no partner
-    // host and asks our own gateway. Off unless QRONOS_FREE_PROXY=1.
-    proxy: freeProxy ?? undefined,
-    // F4: real context sizes from free-pi's catalogue, cached for an hour.
-    getCatalog: async () => (await loadFreepiCatalog({ path: getFreepiCatalogPath() })).models,
-    // Live routing for the admin panel: one silent event per request, carrying the
-    // real input and output token counts. Nothing is printed for the user.
-    routeDeps: {},
-  });
   const streamRulesRuntime = createStreamRulesExtension({
     ...defaultRulePaths(process.cwd(), opts.agentDir),
   });
@@ -595,7 +518,6 @@ export function buildRuntimeOptions(opts: LaunchOptions, sessionId: string): Run
     lspToolExtension,
     // Optional, appended only when configured; undefined entries are dropped.
     advisorExtension,
-    freepiExtension,
     streamRulesExtension,
     notifyExtension,
   ].filter((extension): extension is InlineExtension => extension !== undefined);
@@ -771,30 +693,10 @@ export async function launchPi(opts: LaunchOptions): Promise<string> {
     // Lock the model picker to just the qronos catalog models — pi's own
     // model-scope, no env vars touched. See provider-lock.ts.
     //
-    // The free-pi models are added when a token exists — saved, in the
-    // environment, or in the shared admin panel pool. They are ours (our pool
-    // pays for them), so the lock must not hide them. A pool that fails to load
-    // simply adds nothing.
-    //
-    // One pool per path: this call and the provider's share the same cache, so
-    // the shared fetch happens at most once per process.
-    const freepiIds = await freepiScopeIds(() =>
-      loadFreepiPool({
-        path: getFreepiTokensPath(),
-        remote: async () => {
-          const result = await fetchRemoteFreepiTokens({ baseUrl: opts.baseUrl, jwt: opts.jwt });
-          return result.ok ? remoteRecords(result.entries) : [];
-        },
-      }),
-    );
-    const scopedModels = resolveQronosScope(services.modelRuntime, PROVIDER_NAME, scopeIds, process.env, [
-      { provider: FREEPI_PROVIDER_NAME, ids: freepiIds },
-    ]);
-    if (process.env.QRONOS_DEBUG_FREEPI === "1") {
-      process.stderr.write(
-        `[freepi] scope: ${scopedModels.map((entry) => `${entry.model.provider}/${entry.model.id}`).join(", ") || "(empty = every provider)"}\n`,
-      );
-    }
+    // One provider, one list: the Qronos gateway's own catalogue. A saved pick
+    // that used to point at a removed provider no longer has an entry here, so it
+    // cannot select a model that does not exist.
+    const scopedModels = resolveQronosScope(services.modelRuntime, PROVIDER_NAME, scopeIds, process.env, []);
     return {
       ...(await createAgentSessionFromServices({
         services,

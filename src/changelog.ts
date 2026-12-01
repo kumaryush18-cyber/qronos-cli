@@ -11,6 +11,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_HIGHLIGHTS: ChangelogEntry[] = [
   {
+    version: "1.0.37",
+    highlights: [
+      "The shared free models are gone: no free pool, no second sign-in, and nothing to set up beyond your own Qronos key.",
+      "A sponsored line is still fetched once per message, from one network, and counted only after it is drawn.",
+      "A saved pick that pointed at the removed provider falls back to the gateway instead of starting on a dead endpoint.",
+    ],
+  },
+  {
     version: "1.0.36",
     highlights: [
       "A balance drift of a fraction of a cent no longer shows as a payment, so the misleading 'credits added' line is gone.",
