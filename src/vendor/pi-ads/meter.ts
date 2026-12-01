@@ -39,6 +39,22 @@ export function resetMeterState(): void {
   confirm = undefined;
 }
 
+/**
+ * How big a rise has to be before it is called a payment.
+ *
+ * A balance can drift by a fraction of a cent on its own — a settlement rounding,
+ * a refund of a sliver, a recalculated grant. Reporting that as "Payment received —
+ * 98 credits added" is simply false, and it is what a user saw. Half a dollar is
+ * far below the smallest pack we sell, so a real purchase still confirms, and a
+ * rounding artefact stays silent.
+ */
+export const MIN_PAYMENT_USD = 0.5;
+
+/** Is this rise large enough to be a payment rather than drift? */
+export function isPaymentRise(addedUsd: number): boolean {
+  return Number.isFinite(addedUsd) && addedUsd >= MIN_PAYMENT_USD;
+}
+
 export function creditAddedMessage(addedUsd: number): string {
   // #credits: show the round credit figure, never the granted-dollar amount —
   // otherwise a $5 purchase confirming as "$3.75 added" re-exposes the margin.
@@ -59,7 +75,7 @@ export async function renderMeter(deps: AdsDeps, ctx: ExtensionContext): Promise
   const credit = typeof me.credit_usd === "number" ? me.credit_usd : undefined;
   const added = credit !== undefined && lastCreditUsd !== undefined ? credit - lastCreditUsd : 0;
   lastCreditUsd = credit;
-  if (added > 0) confirm = { addedUsd: added, turnsLeft: CONFIRM_TURNS };
+  if (added > 0 && isPaymentRise(added)) confirm = { addedUsd: added, turnsLeft: CONFIRM_TURNS };
   if (confirm && confirm.turnsLeft > 0) {
     confirm.turnsLeft--;
     setWidgetSafely(ctx, METER_WIDGET_ID, [renderErrorLine(creditAddedMessage(confirm.addedUsd), theme)]);

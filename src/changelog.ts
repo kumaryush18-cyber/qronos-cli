@@ -11,6 +11,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_HIGHLIGHTS: ChangelogEntry[] = [
   {
+    version: "1.0.36",
+    highlights: [
+      "A balance drift of a fraction of a cent no longer shows as a payment, so the misleading 'credits added' line is gone.",
+      "A real purchase still confirms, because the threshold sits far below the smallest pack.",
+    ],
+  },
+  {
     version: "1.0.35",
     highlights: [
       "The free models and their sponsored slot can both be served through the Qronos gateway, so a machine never needs to know the model host.",

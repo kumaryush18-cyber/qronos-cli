@@ -5,7 +5,7 @@ import { fetchAdNext, postImpression, type AdsDeps } from "./api";
 import { BANNER_WIDGET_ID, createBannerRenderer } from "./banner";
 import { inferErrorFromRemainingBudget, mapErrorCode } from "./errors";
 import { createInlineRenderer, INLINE_WIDGET_ID } from "./inline";
-import { CONFIRM_TURNS, LOW_CREDIT_FRACTION, creditAddedMessage, METER_STATUS_KEY, METER_WIDGET_ID, renderMeter, resetMeterState } from "./meter";
+import { CONFIRM_TURNS, LOW_CREDIT_FRACTION, creditAddedMessage, isPaymentRise, METER_STATUS_KEY, METER_WIDGET_ID, MIN_PAYMENT_USD, renderMeter, resetMeterState } from "./meter";
 import { renderAdCard, renderPlainAdLine, sanitizeText } from "./style";
 
 const config = loadConfig({}); // defaults: adInlineTurnFrequency=5, adMinColumns=60
@@ -574,6 +574,26 @@ describe("meter: one-turn purchase confirmation when credit_usd rises", () => {
     await renderMeter(deps(meAt(3.9)), ctx);
     expect(widgetCalls.at(-1)!.content).toBeUndefined();
   });
+  test("a fraction-of-a-cent drift is not a payment, and says nothing", async () => {
+    // What a user actually saw: "Payment received — 98 credits" from a rise of
+    // $0.00735 that nobody paid for. The baseline moves, the widget stays quiet.
+    resetMeterState();
+    const { ctx, widgetCalls } = fakeCtx();
+    await renderMeter(deps(meAt(0)), ctx);
+    await renderMeter(deps(meAt(0.00735)), ctx);
+    expect(widgetCalls.every((w) => w.content === undefined)).toBe(true);
+    // And a real purchase after that still confirms.
+    await renderMeter(deps(meAt(3.75)), ctx);
+    expect(widgetCalls.at(-1)!.content).toEqual([creditAddedMessage(3.74265)]);
+  });
+
+  test("the threshold sits far below the smallest pack we sell", async () => {
+    expect(isPaymentRise(0.00735)).toBe(false);
+    expect(isPaymentRise(0.49)).toBe(false);
+    expect(isPaymentRise(MIN_PAYMENT_USD)).toBe(true);
+    expect(isPaymentRise(3.75)).toBe(true);
+  });
+
   test("an old server without credit_usd never triggers it", async () => {
     resetMeterState();
     const { ctx, widgetCalls } = fakeCtx();
